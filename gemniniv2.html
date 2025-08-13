@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Flow: Visual Scripting Engine</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/leader-line-new@1.1.9/leader-line.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Prevent scrolling of the whole page */
+        }
+        #canvas {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            background-color: #1a202c; /* bg-gray-800 */
+            background-image:
+                radial-gradient(circle at 1px 1px, #374151 /* bg-gray-600 */ 1px, transparent 0);
+            background-size: 20px 20px;
+        }
+        .node {
+            position: absolute;
+            border: 1px solid #4a5568; /* border-gray-600 */
+            background-color: #2d3748; /* bg-gray-700 */
+            border-radius: 0.75rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            width: 250px;
+            padding: 0;
+            touch-action: none;
+            user-select: none;
+        }
+        .node-header {
+            padding: 0.5rem 0.75rem;
+            font-weight: 600;
+            border-top-left-radius: 0.75rem;
+            border-top-right-radius: 0.75rem;
+            cursor: move;
+        }
+        .node-content {
+            padding: 0.75rem;
+            font-size: 0.875rem;
+            color: #d1d5db; /* text-gray-300 */
+            min-height: 50px;
+            max-height: 150px;
+            overflow-y: auto;
+            background-color: #1f2937; /* bg-gray-800 */
+            border-bottom-left-radius: 0.75rem;
+            border-bottom-right-radius: 0.75rem;
+        }
+        .socket {
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            border: 2px solid #9ca3af; /* border-gray-400 */
+            background-color: #4b5563; /* bg-gray-600 */
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            cursor: pointer;
+        }
+        .socket:hover {
+            background-color: #6b7280; /* bg-gray-500 */
+        }
+        .socket.input { left: -8px; }
+        .socket.output { right: -8px; }
+        .socket.connected { background-color: #3b82f6; border-color: #60a5fa; }
+        .palette-item {
+            cursor: grab;
+        }
+        .loader {
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #3498db;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex h-screen">
+
+    <!-- Model Palette -->
+    <div id="palette" class="w-64 bg-gray-800 p-4 space-y-4 shadow-lg overflow-y-auto">
+        <h2 class="text-xl font-bold text-center">Models</h2>
+        <div class="space-y-3">
+            <div class="palette-item p-3 bg-gray-700 rounded-lg shadow" data-node-type="input">
+                <h3 class="font-semibold text-blue-400">▶️ Input</h3>
+                <p class="text-xs text-gray-400">Starting point for your workflow.</p>
+            </div>
+            <div class="palette-item p-3 bg-gray-700 rounded-lg shadow" data-node-type="llm">
+                <h3 class="font-semibold text-green-400">📝 General LLM</h3>
+                <p class="text-xs text-gray-400">Text generation, summarization, etc.</p>
+            </div>
+            <div class="palette-item p-3 bg-gray-700 rounded-lg shadow" data-node-type="code">
+                <h3 class="font-semibold text-purple-400">💻 Code Generator</h3>
+                <p class="text-xs text-gray-400">Generates code from descriptions.</p>
+            </div>
+            <div class="palette-item p-3 bg-gray-700 rounded-lg shadow" data-node-type="science">
+                <h3 class="font-semibold text-yellow-400">🔬 Scientific Analyst</h3>
+                <p class="text-xs text-gray-400">Analyzes scientific data and text.</p>
+            </div>
+             <div class="palette-item p-3 bg-gray-700 rounded-lg shadow" data-node-type="image">
+                <h3 class="font-semibold text-teal-400">🎨 Image Generator</h3>
+                <p class="text-xs text-gray-400">Creates an image from a prompt.</p>
+            </div>
+            <div class="palette-item p-3 bg-gray-700 rounded-lg shadow" data-node-type="output">
+                <h3 class="font-semibold text-red-400">⏹️ Output</h3>
+                <p class="text-xs text-gray-400">Final result of a workflow chain.</p>
+            </div>
+        </div>
+        <div class="pt-4 border-t border-gray-700 space-y-2">
+             <button id="run-btn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg">Run Workflow</button>
+             <button id="clear-btn" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded-lg">Clear Canvas</button>
+        </div>
+    </div>
+
+    <!-- Main Canvas -->
+    <div id="canvas-container" class="flex-1 relative">
+        <div id="canvas"></div>
+    </div>
+
+    <script>
+    // --- Simulated Backend: Open-Source Model Runner ---
+    // This object simulates calls to different specialized AI models.
+    // In a real application, these would be API calls to hosted models.
+    const ModelRunner = {
+        _run: async (modelName, input, delay = 1500) => {
+            console.log(`Running ${modelName} with input:`, input);
+            await new Promise(resolve => setTimeout(resolve, delay));
+            // Basic input validation
+            if (typeof input !== 'string' || input.trim() === '') {
+                return `[${modelName} Error: Received empty or invalid input.]`;
+            }
+            return `[Output from ${modelName} for prompt: "${input.substring(0, 30)}..."]`;
+        },
+        llm: async (input) => `${await ModelRunner._run('General LLM', input)} This model provides a comprehensive, general-purpose text response.`,
+        code: async (input) => `${await ModelRunner._run('Code Generator', input)}\n\n\`\`\`python\n# Sample Python code generated from prompt\ndef process_data(data):\n  print("Processing:", data)\n  return True\n\`\`\``,
+        science: async (input) => `${await ModelRunner._run('Scientific Analyst', input)}\n\nAnalysis complete. Key findings: The molecular structure shows a high degree of covalent bonding. The primary compound is identified as C8H10N4O2.`,
+        image: async (input) => {
+             await ModelRunner._run('Image Generator', input);
+             // In a real scenario, this would return an image URL or base64 data.
+             // Here, we return a descriptive text and the canvas will show a placeholder.
+             return `A placeholder image was generated for the prompt: "${input}"`;
+        }
+    };
+
+    // --- Core Application State & Logic ---
+    const canvas = document.getElementById('canvas');
+    const runBtn = document.getElementById('run-btn');
+    const clearBtn = document.getElementById('clear-btn');
+    let nodes = {};
+    let connections = [];
+    let nodeIdCounter = 0;
+    let tempLine = null;
+    let startSocket = null;
+
+    // --- Node Creation ---
+    function createNode(type, x, y) {
+        const nodeId = `node-${nodeIdCounter++}`;
+        const node = document.createElement('div');
+        node.id = nodeId;
+        node.className = 'node';
+        node.style.left = `${x}px`;
+        node.style.top = `${y}px`;
+
+        const nodeInfo = getNodeInfo(type);
+
+        let contentHtml = `<div class="node-content" id="content-${nodeId}"></div>`;
+        if (type === 'input') {
+            contentHtml = `<div class="node-content"><textarea id="input-${nodeId}" class="w-full h-full bg-gray-800 text-white border-0 focus:ring-0" placeholder="Enter your prompt..."></textarea></div>`;
+        }
+        
+        node.innerHTML = `
+            <div class="node-header ${nodeInfo.color}">${nodeInfo.title}</div>
+            ${contentHtml}
+            ${nodeInfo.hasInput ? `<div class="socket input" data-node-id="${nodeId}" data-socket-type="input"></div>` : ''}
+            ${nodeInfo.hasOutput ? `<div class="socket output" data-node-id="${nodeId}" data-socket-type="output"></div>` : ''}
+        `;
+
+        canvas.appendChild(node);
+        nodes[nodeId] = {
+            el: node,
+            type: type,
+            output: null,
+            inputNode: null,
+            outputNodes: []
+        };
+    }
+
+    function getNodeInfo(type) {
+        const info = {
+            'input': { title: '▶️ Input', color: 'bg-blue-800', hasInput: false, hasOutput: true },
+            'llm': { title: '📝 General LLM', color: 'bg-green-800', hasInput: true, hasOutput: true },
+            'code': { title: '💻 Code Generator', color: 'bg-purple-800', hasInput: true, hasOutput: true },
+            'science': { title: '🔬 Scientific Analyst', color: 'bg-yellow-800', hasInput: true, hasOutput: true },
+            'image': { title: '🎨 Image Generator', color: 'bg-teal-800', hasInput: true, hasOutput: true },
+            'output': { title: '⏹️ Output', color: 'bg-red-800', hasInput: true, hasOutput: false }
+        };
+        return info[type];
+    }
+
+    // --- Drag and Drop & Interactivity ---
+    // Make palette items draggable to create nodes
+    interact('.palette-item').draggable({
+        listeners: {
+            start(event) {
+                const item = event.currentTarget;
+                item.dataset.cloning = 'true';
+            },
+            move(event) {
+                // This is a placeholder for potential future drag feedback
+            },
+            end(event) {
+                if (!event.relatedTarget || !event.relatedTarget.id.includes('canvas')) {
+                    return; // Dropped outside the canvas
+                }
+                const item = event.currentTarget;
+                const type = item.dataset.nodeType;
+                const canvasRect = canvas.getBoundingClientRect();
+                createNode(type, event.client.x - canvasRect.left, event.client.y - canvasRect.top);
+            }
+        }
+    });
+
+    // Make nodes on canvas draggable
+    interact('.node').draggable({
+        allowFrom: '.node-header',
+        listeners: {
+            move(event) {
+                const target = event.target;
+                const x = (parseFloat(target.dataset.x) || 0) + event.dx;
+                const y = (parseFloat(target.dataset.y) || 0) + event.dy;
+                target.style.transform = `translate(${x}px, ${y}px)`;
+                target.dataset.x = x;
+                target.dataset.y = y;
+                updateConnections();
+            }
+        }
+    });
+
+    // --- Connection Logic ---
+    canvas.addEventListener('mousedown', (e) => {
+        if (e.target.classList.contains('socket') && e.target.dataset.socketType === 'output') {
+            startSocket = e.target;
+            tempLine = new LeaderLine(startSocket, LeaderLine.pointAnchor(canvas, {x: e.clientX, y: e.clientY}), {
+                color: '#60a5fa',
+                size: 3,
+                dash: { animation: true }
+            });
+        }
+    });
+
+    canvas.addEventListener('mousemove', (e) => {
+        if (tempLine) {
+            tempLine.position();
+            tempLine.setOptions({ end: LeaderLine.pointAnchor(canvas, {x: e.clientX, y: e.clientY}) });
+        }
+    });
+
+    canvas.addEventListener('mouseup', (e) => {
+        if (tempLine && e.target.classList.contains('socket') && e.target.dataset.socketType === 'input') {
+            const endSocket = e.target;
+            const startNodeId = startSocket.dataset.nodeId;
+            const endNodeId = endSocket.dataset.nodeId;
+
+            if (startNodeId !== endNodeId && !nodes[endNodeId].inputNode) {
+                const line = new LeaderLine(startSocket, endSocket, { color: '#3b82f6', size: 3 });
+                connections.push({ line, start: startNodeId, end: endNodeId });
+                
+                nodes[startNodeId].outputNodes.push(endNodeId);
+                nodes[endNodeId].inputNode = startNodeId;
+                
+                startSocket.classList.add('connected');
+                endSocket.classList.add('connected');
+            }
+        }
+        if (tempLine) {
+            tempLine.remove();
+            tempLine = null;
+        }
+        startSocket = null;
+    });
+
+    function updateConnections() {
+        connections.forEach(conn => conn.line.position());
+    }
+
+    function clearCanvas() {
+        connections.forEach(conn => conn.line.remove());
+        connections = [];
+        Object.values(nodes).forEach(node => node.el.remove());
+        nodes = {};
+        nodeIdCounter = 0;
+    }
+    clearBtn.addEventListener('click', clearCanvas);
+
+    // --- Workflow Execution Engine ---
+    runBtn.addEventListener('click', async () => {
+        // Find starting nodes (nodes with no inputs)
+        const startNodes = Object.keys(nodes).filter(id => nodes[id].type === 'input');
+        if (startNodes.length === 0) {
+            alert("Please add an Input node to start the workflow.");
+            return;
+        }
+        
+        // Clear previous results
+        Object.keys(nodes).forEach(id => {
+            nodes[id].output = null;
+            if(nodes[id].type !== 'input') {
+                const contentDiv = document.getElementById(`content-${id}`);
+                contentDiv.innerHTML = '';
+            }
+        });
+
+        // Process the graph
+        for (const startNodeId of startNodes) {
+            await processNode(startNodeId);
+        }
+    });
+
+    async function processNode(nodeId) {
+        const node = nodes[nodeId];
+        const contentDiv = document.getElementById(`content-${nodeId}`);
+        
+        // Show loader
+        const loader = document.createElement('div');
+        loader.className = 'loader';
+        contentDiv.innerHTML = '';
+        contentDiv.appendChild(loader);
+
+        let inputData = null;
+        if (node.type === 'input') {
+            inputData = document.getElementById(`input-${nodeId}`).value;
+        } else if (node.inputNode) {
+            // Wait for the input node to be processed if it hasn't been already
+            if (!nodes[node.inputNode].output) {
+                await processNode(node.inputNode);
+            }
+            inputData = nodes[node.inputNode].output;
+        }
+        
+        // Run the "model"
+        let outputData = inputData;
+        if (node.type !== 'input' && node.type !== 'output' && inputData) {
+            outputData = await ModelRunner[node.type](inputData);
+        }
+        
+        node.output = outputData;
+
+        // Display result
+        contentDiv.innerHTML = '';
+        if (node.type === 'image' && outputData) {
+             const imgPlaceholder = document.createElement('div');
+             imgPlaceholder.className = 'w-full h-32 bg-gray-800 flex items-center justify-center text-center text-xs p-2 rounded-md';
+             imgPlaceholder.textContent = outputData;
+             contentDiv.appendChild(imgPlaceholder);
+        } else if (outputData) {
+            const pre = document.createElement('pre');
+            pre.className = 'whitespace-pre-wrap break-words';
+            pre.textContent = outputData;
+            contentDiv.appendChild(pre);
+        } else if (node.type !== 'input') {
+             contentDiv.textContent = "Awaiting input...";
+        }
+
+        // Process downstream nodes
+        for (const nextNodeId of node.outputNodes) {
+            await processNode(nextNodeId);
+        }
+    }
+    </script>
+</body>
+</html>
